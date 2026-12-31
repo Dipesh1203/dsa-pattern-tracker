@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'PatternLab — Interview Prep Tracker',
-  description: 'Track DSA patterns, Java Stream API exercises, and Low-Level Design practice.',
+  description:
+    'Track DSA patterns, Java Stream API exercises, Low-Level Design practice, and AI Engineering Mastery.',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

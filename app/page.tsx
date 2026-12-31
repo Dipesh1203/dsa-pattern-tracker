@@ -13,19 +13,32 @@ import {
   ChevronRight,
   Layers,
   Code2,
+  Cpu,
 } from 'lucide-react';
 import { dsaGroups, dsaPatterns } from '../data/dsaPatterns';
 import { streamQuestions } from '../data/javaStreams';
 import { lldProblems } from '../data/lld';
+import { aiProjects, aiSubtopics } from '../data/aiEngineering';
+import type { AiStoreState } from '../data/aiTypes';
 import type { RecordMap, Status } from '../data/types';
+import {
+  createEmptyAiState,
+  getProjectStatus,
+  loadAiState,
+  saveAiState,
+  summarizeSubtopics,
+} from '../lib/aiProgressRepo';
 import { JavaStreamsSheet } from '../components/JavaStreamsSheet';
 import { LldSheet } from '../components/LldSheet';
+import { AiEngineeringSheet } from '../components/AiEngineeringSheet';
 import { NoteModal } from '../components/NoteModal';
 
-type Section = 'dsa' | 'streams' | 'lld';
+type Section = 'dsa' | 'streams' | 'lld' | 'ai';
 
 export default function Home() {
   const [records, setRecords] = useState<RecordMap>({});
+  const [aiState, setAiState] = useState<AiStoreState>(createEmptyAiState);
+  const [aiStorageError, setAiStorageError] = useState<string | null>(null);
   const [section, setSection] = useState<Section>('dsa');
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('All');
@@ -40,11 +53,20 @@ export default function Home() {
     } catch {
       // Ignore malformed localStorage state
     }
+    const loadedAi = loadAiState();
+    setAiState(loadedAi.state);
+    setAiStorageError(loadedAi.error);
   }, []);
 
   const save = (next: RecordMap) => {
     setRecords(next);
     localStorage.setItem('patternlab-progress', JSON.stringify(next));
+  };
+
+  const handleAiStateChange = (next: AiStoreState) => {
+    setAiState(next);
+    const err = saveAiState(next);
+    setAiStorageError(err);
   };
 
   const allDsa = useMemo(() => dsaPatterns.flatMap(x => x.problems), []);
@@ -57,9 +79,26 @@ export default function Home() {
     [allDsa]
   );
 
-  const done = allTrackableIds.filter(x => records[x.id]?.status === 'done').length;
-  const doing = allTrackableIds.filter(x => records[x.id]?.status === 'doing').length;
-  const pct = allTrackableIds.length ? Math.round((done / allTrackableIds.length) * 100) : 0;
+  const aiSummary = useMemo(() => summarizeSubtopics(aiSubtopics, aiState), [aiState]);
+  const aiProjCompleted = useMemo(
+    () => aiProjects.filter(p => getProjectStatus(aiState, p.id) === 'completed').length,
+    [aiState]
+  );
+  const aiProjInProgress = useMemo(
+    () => aiProjects.filter(p => getProjectStatus(aiState, p.id) === 'in_progress').length,
+    [aiState]
+  );
+
+  const totalItems = allTrackableIds.length + aiSummary.total + aiProjects.length;
+  const done =
+    allTrackableIds.filter(x => records[x.id]?.status === 'done').length +
+    aiSummary.completed +
+    aiProjCompleted;
+  const doing =
+    allTrackableIds.filter(x => records[x.id]?.status === 'doing').length +
+    aiSummary.inProgress +
+    aiProjInProgress;
+  const pct = totalItems ? Math.round((done / totalItems) * 100) : 0;
 
   const visible = useMemo(
     () =>
@@ -97,7 +136,9 @@ export default function Home() {
       ? { eyebrow: 'YOUR INTERVIEW PREP HQ', title: 'Master the patterns', sub: 'A structured path from fundamentals to advanced problem solving.', chip: 'PATTERN-BASED PRACTICE' }
       : section === 'streams'
         ? { eyebrow: 'FUNCTIONAL JAVA PRACTICE', title: 'Java Stream API', sub: 'Curated LeetCode, classic, and business-data exercises with hidden hints and solutions.', chip: `${streamQuestions.length} EXERCISES` }
-        : { eyebrow: 'OBJECT-ORIENTED DESIGN', title: 'LLD Practice', sub: 'Core concepts, curated material, and 18 classic low-level design problems.', chip: `${lldProblems.length} PROBLEMS` };
+        : section === 'lld'
+          ? { eyebrow: 'OBJECT-ORIENTED DESIGN', title: 'LLD Practice', sub: 'Core concepts, curated material, and 18 classic low-level design problems.', chip: `${lldProblems.length} PROBLEMS` }
+          : { eyebrow: 'CAMPUSX L0–L15 ROADMAP', title: 'AI Engineering Mastery', sub: '91 subtopics, 14 projects, 36 research papers, and 32 free resources in one workspace.', chip: `${aiSubtopics.length} SUBTOPICS` };
 
   return (
     <main className="shell">
@@ -134,6 +175,13 @@ export default function Home() {
           onClick={() => setSection('lld')}
         >
           <Layers size={17} /> LLD Practice <span>{lldProblems.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`navitem ${section === 'ai' ? 'active' : ''}`}
+          onClick={() => setSection('ai')}
+        >
+          <Cpu size={17} /> AI Engineering Mastery <span>{aiSubtopics.length}</span>
         </button>
 
         <div className="side-label spaced">DSA CATEGORIES</div>
@@ -188,6 +236,13 @@ export default function Home() {
             >
               LLD
             </button>
+            <button
+              type="button"
+              className={`mobile-tab ${section === 'ai' ? 'active' : ''}`}
+              onClick={() => setSection('ai')}
+            >
+              AI
+            </button>
           </div>
         </nav>
 
@@ -211,9 +266,9 @@ export default function Home() {
               <Target size={18} />
             </div>
             <div>
-              <span>TOTAL PROBLEMS</span>
-              <strong>{allTrackableIds.length}</strong>
-              <small>DSA, Streams &amp; LLD</small>
+              <span>TOTAL ITEMS</span>
+              <strong>{totalItems}</strong>
+              <small>DSA, Streams, LLD &amp; AI</small>
             </div>
           </div>
           <div className="stat">
@@ -243,7 +298,7 @@ export default function Home() {
             <div>
               <span>OVERALL PROGRESS</span>
               <strong>{pct}%</strong>
-              <small>{allTrackableIds.length - done} left to solve</small>
+              <small>{totalItems - done} left to finish</small>
             </div>
           </div>
         </section>
@@ -448,6 +503,14 @@ export default function Home() {
             records={records}
             onCycle={cycle}
             onOpenNote={id => setShowNotes(showNotes === id ? null : id)}
+          />
+        )}
+
+        {section === 'ai' && (
+          <AiEngineeringSheet
+            state={aiState}
+            storageError={aiStorageError}
+            onChangeState={handleAiStateChange}
           />
         )}
 
